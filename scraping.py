@@ -1,5 +1,3 @@
-from selenium.webdriver.edge.service import Service as EdgeService
-
 import os
 import time
 import sqlite3
@@ -7,6 +5,7 @@ import pandas as pd
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.edge.service import Service as EdgeService
 
 
 def ouvrir_navigateur():
@@ -20,12 +19,24 @@ def ouvrir_navigateur():
         service = Service("/usr/bin/chromedriver")
         driver = webdriver.Chrome(service=service, options=options)
     else:
-        # en local, on utilise edge
+        # en local, on utilise edge (msedgedriver.exe doit etre dans le dossier)
         options = webdriver.EdgeOptions()
+        options.page_load_strategy = "eager"
         options.binary_location = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
         service_edge = EdgeService("msedgedriver.exe")
         driver = webdriver.Edge(service=service_edge, options=options)
+        driver.set_page_load_timeout(60)
     return driver
+
+
+def ouvrir_page(driver, url):
+    # si la page est trop lente, on reessaie 3 fois
+    for essai in range(3):
+        try:
+            driver.get(url)
+            return
+        except Exception:
+            print("page lente, nouvel essai :", url)
 
 
 # ---------------------------------------------------------
@@ -38,7 +49,7 @@ def scraper_books(nb_pages):
     # etape 1 : on recupere le lien de chaque livre, page par page
     liste_livres = []
     for page in range(1, nb_pages + 1):
-        driver.get("https://books.toscrape.com/catalogue/page-" + str(page) + ".html")
+        ouvrir_page(driver, "https://books.toscrape.com/catalogue/page-" + str(page) + ".html")
         articles = driver.find_elements(By.CSS_SELECTOR, "article.product_pod")
 
         # si la page n'existe pas on s'arrete
@@ -53,7 +64,7 @@ def scraper_books(nb_pages):
     # etape 2 : on ouvre chaque livre pour prendre les autres infos
     donnees = []
     for livre in liste_livres:
-        driver.get(livre[0])
+        ouvrir_page(driver, livre[0])
 
         titre = driver.find_element(By.CSS_SELECTOR, "div.product_main h1").text
         prix = driver.find_element(By.CSS_SELECTOR, "p.price_color").text
@@ -128,18 +139,18 @@ def scraper_gaaraas(nb_pages):
     donnees = []
     liens_vus = []
     for page in range(1, nb_pages + 1):
-        driver.get("https://www.gaaraas.com/fr/users/dakar-auto?page=" + str(page))
-        time.sleep(2)
+        ouvrir_page(driver, "https://www.gaaraas.com/fr/users/dakar-auto?page=" + str(page))
+        time.sleep(3)
 
         annonces = driver.find_elements(By.CSS_SELECTOR, "a[href*='vehicle_listings']")
         nouvelles = 0
 
         for annonce in annonces:
             lien = annonce.get_attribute("href")
-            texte = annonce.text.replace("\n", " ")
+            texte = annonce.text
 
             # on garde seulement les vraies annonces
-            if "Prix CFA" not in texte:
+            if "PRIX" not in texte.upper():
                 continue
             if lien in liens_vus:
                 continue
@@ -156,57 +167,65 @@ def scraper_gaaraas(nb_pages):
     return pd.DataFrame(donnees)
 
 
+def garder_chiffres(texte):
+    chiffres = ""
+    for caractere in texte:
+        if caractere.isdigit():
+            chiffres = chiffres + caractere
+    if chiffres == "":
+        return None
+    return int(chiffres)
+
+
 def nettoyer_gaaraas(df_brut):
-    lignes = []
+    lignes_df = []
 
     for texte in df_brut["texte"]:
-        # partie avant le prix : "3 2008 Toyota Corolla Dakar"
-        avant = texte.split("Prix CFA")[0]
-        mots = avant.split()
+        lignes = texte.split("\n")
 
-        # l'annee est le premier mot de 4 chiffres
+        # on cherche la ligne qui contient seulement PRIX
         position = -1
-        for i in range(len(mots)):
-            if mots[i].isdigit() and len(mots[i]) == 4:
+        for i in range(len(lignes)):
+            if lignes[i].strip().upper() == "PRIX":
                 position = i
                 break
-        if position == -1:
+        if position < 2:
             continue
 
-        annee = int(mots[position])
-        region = mots[-1]
-        marque = mots[position + 1]
-        debut_modele = position + 2
+        region = lignes[position - 1].strip()
+        titre = lignes[position - 2].split()
+
+        # le titre ressemble a : 2007 Audi S3
+        if len(titre) < 2 or not titre[0].isdigit():
+            continue
+        annee = int(titre[0])
+        marque = titre[1]
+        debut_modele = 2
         if marque == "Land":
             marque = "Land Rover"
-            debut_modele = position + 3
-        modele = " ".join(mots[debut_modele:-1])
+            debut_modele = 3
+        modele = " ".join(titre[debut_modele:])
 
-        # prix
-        apres_prix = texte.split("Prix CFA")[1]
-        prix_texte = "".join(apres_prix.split("Kilométrage")[0].split())
         prix = None
-        if prix_texte.isdigit():
-            prix = int(prix_texte)
+        if position + 1 < len(lignes):
+            prix = garder_chiffres(lignes[position + 1])
 
-        # kilometrage
         km = None
-        if "Kilométrage" in texte:
-            km_texte = texte.split("Kilométrage")[1].split("km")[0]
-            km_texte = "".join(km_texte.split())
-            if km_texte.isdigit():
-                km = int(km_texte)
+        for j in range(position, len(lignes) - 1):
+            if "KILOM" in lignes[j].upper():
+                km = garder_chiffres(lignes[j + 1])
+                break
 
-        # boite de vitesses : on regarde juste apres le mot Transmission
         boite = None
-        if "Transmission" in texte:
-            debut = texte.split("Transmission")[1][:20]
-            if "Automatique" in debut:
+        for ligne in lignes[position + 2: position + 8]:
+            if "AUTOMATIQUE" in ligne.upper():
                 boite = "Automatique"
-            elif "Manuelle" in debut:
+                break
+            if "MANUELLE" in ligne.upper():
                 boite = "Manuelle"
+                break
 
-        lignes.append({
+        lignes_df.append({
             "marque": marque,
             "modele": modele,
             "annee": annee,
@@ -216,7 +235,116 @@ def nettoyer_gaaraas(df_brut):
             "region": region
         })
 
-    df = pd.DataFrame(lignes)
+    df = pd.DataFrame(lignes_df)
+    df = df.dropna(subset=["prix", "annee"])
+    df = df.drop_duplicates()
+    return df
+
+
+# ---------------------------------------------------------
+# SOURCE 3 : Dakar-Auto (motos et scooters)
+# ---------------------------------------------------------
+
+def scraper_dakarauto(nb_pages):
+    driver = ouvrir_navigateur()
+
+    donnees = []
+    liens_vus = []
+    for page in range(1, nb_pages + 1):
+        ouvrir_page(driver, "https://dakar-auto.com/senegal/motos-and-scooters-3?&page=" + str(page))
+        time.sleep(3)
+
+        titres = driver.find_elements(By.CSS_SELECTOR, "h2 a[href*='annonce-']")
+        nouvelles = 0
+
+        for titre in titres:
+            lien = titre.get_attribute("href")
+            if lien in liens_vus:
+                continue
+
+            # le bloc de l'annonce = le premier div parent qui contient "Ref."
+            bloc = titre.find_element(By.XPATH, "./ancestor::div[contains(., 'Ref.')][1]")
+            liens_vus.append(lien)
+            donnees.append({"lien": lien, "texte": bloc.text})
+            nouvelles = nouvelles + 1
+
+        # plus de nouvelles annonces = on a depasse la derniere page
+        if nouvelles == 0:
+            break
+
+    driver.quit()
+    return pd.DataFrame(donnees)
+
+
+def nettoyer_dakarauto(df_brut):
+    lignes_df = []
+
+    for i in range(len(df_brut)):
+        lien = df_brut["lien"][i]
+        lignes = df_brut["texte"][i].split("\n")
+
+        # le lien ressemble a : .../motos-and-scooters/occasion/scooters/honda/x-adv/annonce-140010
+        morceaux = lien.split("/")
+        if len(morceaux) < 10:
+            continue
+        etat = morceaux[5].capitalize()
+        categorie = morceaux[6]
+        marque_lien = morceaux[7]
+        if categorie == "motos":
+            categorie = "Moto"
+        else:
+            categorie = "Scooter"
+
+        # le titre est la ligne qui finit par une annee : Honda X-ADV 2024
+        titre = ""
+        for ligne in lignes:
+            mots = ligne.split()
+            if len(mots) >= 2 and mots[-1].isdigit() and len(mots[-1]) == 4:
+                titre = ligne.strip()
+                break
+        if titre == "":
+            continue
+
+        mots = titre.split()
+        annee = int(mots[-1])
+        nb_mots_marque = len(marque_lien.split("-"))
+        marque = " ".join(mots[:nb_mots_marque])
+        modele = " ".join(mots[nb_mots_marque:-1])
+
+        # prix, lieu et kilometrage
+        prix = None
+        lieu = None
+        km = None
+        for j in range(len(lignes)):
+            ligne = lignes[j].strip()
+            if "CFA" in ligne and prix is None:
+                prix = garder_chiffres(ligne)
+                if j + 1 < len(lignes):
+                    lieu = lignes[j + 1].strip()
+            if ligne.lower().endswith("km") and km is None:
+                km = garder_chiffres(ligne)
+
+        # le lieu ressemble a : Virage, Dakar
+        quartier = None
+        region = None
+        if lieu is not None and "," in lieu:
+            parties = lieu.split(",")
+            quartier = parties[0].strip()
+            region = parties[-1].strip()
+
+        lignes_df.append({
+            "marque": marque,
+            "modele": modele,
+            "annee": annee,
+            "prix": prix,
+            "kilometrage": km,
+            "categorie": categorie,
+            "etat": etat,
+            "quartier": quartier,
+            "region": region
+        })
+
+    df = pd.DataFrame(lignes_df)
     df = df.dropna(subset=["prix", "annee"])
     df = df.drop_duplicates()
     return df
@@ -239,21 +367,38 @@ def lire_bdd(nom_table):
     return df
 
 
-# pour lancer le scraping complet en local : python scraping.py
+# pour lancer le scraping en local : python scraping.py
 if __name__ == "__main__":
+    # mettre False pour ne pas refaire une source deja scrapee
+    FAIRE_BOOKS = False
+    FAIRE_GAARAAS = False
+    FAIRE_DAKARAUTO = True
+
+    NB_PAGES_BOOKS = 50
+    NB_PAGES_GAARAAS = 100
+    NB_PAGES_DAKARAUTO = 55
+
     os.makedirs("data", exist_ok=True)
 
-    print("Scraping Books to Scrape...")
-    df_books = nettoyer_books(scraper_books(50))
-    df_books.to_csv("data/books_propre.csv", index=False)
-    sauvegarder_bdd(df_books, "books")
-    print(len(df_books), "livres")
+    if FAIRE_BOOKS:
+        print("Scraping Books to Scrape...")
+        df_books = nettoyer_books(scraper_books(NB_PAGES_BOOKS))
+        df_books.to_csv("data/books_propre.csv", index=False)
+        sauvegarder_bdd(df_books, "books")
+        print(len(df_books), "livres")
 
-    print("Scraping Gaaraas...")
-    df_brut = scraper_gaaraas(100)
-    df_gaaraas = nettoyer_gaaraas(df_brut)
-    df_gaaraas.to_csv("data/gaaraas_propre.csv", index=False)
-    sauvegarder_bdd(df_gaaraas, "gaaraas")
-    print(len(df_gaaraas), "annonces")
-FAIRE_BOOKS = False
+    if FAIRE_GAARAAS:
+        print("Scraping Gaaraas...")
+        df_brut = scraper_gaaraas(NB_PAGES_GAARAAS)
+        df_gaaraas = nettoyer_gaaraas(df_brut)
+        df_gaaraas.to_csv("data/gaaraas_propre.csv", index=False)
+        sauvegarder_bdd(df_gaaraas, "gaaraas")
+        print(len(df_gaaraas), "annonces")
 
+    if FAIRE_DAKARAUTO:
+        print("Scraping Dakar-Auto...")
+        df_brut = scraper_dakarauto(NB_PAGES_DAKARAUTO)
+        df_dakarauto = nettoyer_dakarauto(df_brut)
+        df_dakarauto.to_csv("data/dakarauto_propre.csv", index=False)
+        sauvegarder_bdd(df_dakarauto, "dakarauto")
+        print(len(df_dakarauto), "annonces")
