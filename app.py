@@ -277,12 +277,13 @@ def page_scraping():
 # ---------------------------------------------------------
 def page_brutes():
     st.title("Données brutes")
-    st.write("Exports de l'extension Web Scraper, sans aucun nettoyage.")
+    st.write("Données non nettoyées : exports de l'extension Web Scraper, et tableau des bulletins météo tel que lu dans les PDF.")
 
     fichiers = {
         "Books to Scrape": "data/books_brut.csv",
         "Gaaraas (voitures)": "data/gaaraas_brut.csv",
-        "Dakar-Auto (motos)": "data/dakarauto_brut.csv"
+        "Dakar-Auto (motos)": "data/dakarauto_brut.csv",
+        "Bulletins météo (ANACIM)": "data/bulletins_brut.csv"
     }
 
     onglets = st.tabs(list(fichiers.keys()))
