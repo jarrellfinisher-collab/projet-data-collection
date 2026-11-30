@@ -1,0 +1,128 @@
+{
+ "_id": "dakarauto_motos",
+ "startUrl": [
+  "https://dakar-auto.com/senegal/motos-and-scooters-3?&page=[1-55]"
+ ],
+ "selectors": [
+  {
+   "id": "annonce",
+   "type": "SelectorElement",
+   "parentSelectors": [
+    "_root"
+   ],
+   "selector": "div.listing-card__content__inner",
+   "multiple": true,
+   "delay": 0
+  },
+  {
+   "id": "categorie_etat",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "h4.listing-card__header__category",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "titre",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "h2.listing-card__header__title a",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "lien",
+   "type": "SelectorElementAttribute",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "h2.listing-card__header__title a",
+   "multiple": false,
+   "delay": 0,
+   "extractAttribute": "href"
+  },
+  {
+   "id": "prix",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "h3.listing-card__header__price",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "quartier",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "span.town-suburb",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "region",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "span.province",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "reference",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "li.listing-card__attribute:nth-of-type(1)",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "kilometrage",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "li.listing-card__attribute:nth-of-type(2)",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "date",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "p.time",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  },
+  {
+   "id": "vendeur",
+   "type": "SelectorText",
+   "parentSelectors": [
+    "annonce"
+   ],
+   "selector": "p.time-author a",
+   "multiple": false,
+   "delay": 0,
+   "regex": ""
+  }
+ ]
+}
