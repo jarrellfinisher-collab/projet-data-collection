@@ -70,7 +70,40 @@ def lire_bulletin(chemin):
     return lignes_tableau
 
 
-def lire_tous_les_bulletins(dossier):
+def lire_bulletin_brut(chemin):
+    # meme lecture que lire_bulletin, mais on garde les valeurs telles quelles
+    # (texte, virgules decimales, NP, noms de stations d'origine)
+    lecteur = PdfReader(chemin)
+    mois, annee = trouver_mois_annee(lecteur.pages[0].extract_text())
+    texte = lecteur.pages[-1].extract_text()
+
+    lignes_brutes = []
+    for ligne in texte.split("\n"):
+        mots = ligne.split()
+        if len(mots) < 5:
+            continue
+
+        valide = True
+        for mot in mots[-4:]:
+            if lire_nombre(mot) == "erreur":
+                valide = False
+        if not valide:
+            continue
+
+        lignes_brutes.append({
+            "fichier": os.path.basename(chemin),
+            "annee": annee,
+            "mois": mois,
+            "station": " ".join(mots[:-4]),
+            "tmax_maxmax": mots[-4],
+            "tmax_minmax": mots[-3],
+            "tmin_maxmin": mots[-2],
+            "tmin_minmin": mots[-1]
+        })
+    return lignes_brutes
+
+
+def lire_tous_les_bulletins(dossier, brut=False):
     lignes = []
     if not os.path.exists(dossier):
         print("Le dossier", dossier, "n'existe pas")
@@ -81,7 +114,10 @@ def lire_tous_les_bulletins(dossier):
         for nom_fichier in sorted(fichiers):
             if nom_fichier.lower().endswith(".pdf"):
                 chemin = os.path.join(chemin_dossier, nom_fichier)
-                nouvelles = lire_bulletin(chemin)
+                if brut:
+                    nouvelles = lire_bulletin_brut(chemin)
+                else:
+                    nouvelles = lire_bulletin(chemin)
                 print(chemin, ":", len(nouvelles), "lignes")
                 lignes = lignes + nouvelles
     return lignes
@@ -103,7 +139,7 @@ def nettoyer_bulletins(lignes):
     return df
 
 
-# pour lancer : python bulletins.py  
+# pour lancer : python bulletins.py  (les PDF sont dans le dossier bulletins)
 if __name__ == "__main__":
     from scraping import sauvegarder_bdd
 
@@ -113,6 +149,11 @@ if __name__ == "__main__":
     if len(lignes) == 0:
         print("Aucune ligne trouvée : vérifie le dossier bulletins")
         raise SystemExit
+
+    # donnees brutes : telles que lues dans les PDF, sans nettoyage
+    df_brut = pd.DataFrame(lire_tous_les_bulletins("bulletins", brut=True))
+    df_brut.to_csv("data/bulletins_brut.csv", index=False)
+    print(len(df_brut), "lignes brutes")
 
     df = nettoyer_bulletins(lignes)
     df.to_csv("data/bulletins_propre.csv", index=False)
